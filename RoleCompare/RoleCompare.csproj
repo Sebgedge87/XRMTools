@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net48</TargetFramework><UseWindowsForms>true</UseWindowsForms><LangVersion>latest</LangVersion><AssemblyName>D365.RoleCompare</AssemblyName></PropertyGroup>
+  <ItemGroup><PackageReference Include="XrmToolBoxPackage" Version="1.2025.10.74"/><PackageReference Include="MscrmTools.Xrm.Connection" Version="1.2025.9.64"/><Reference Include="System.ComponentModel.Composition"/></ItemGroup>
+</Project>
