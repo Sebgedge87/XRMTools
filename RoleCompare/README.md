@@ -20,6 +20,15 @@ An XrmToolBox plugin that compares two Dataverse security roles and can grant on
    - **Everything**
 4. Optionally, select **Export** to save the results as CSV.
 
+### Same or different environments
+
+A and B use the main XrmToolBox connection by default, so both roles come from the same environment. To compare roles across environments, for example the old role in Production and the new role in Dev:
+
+1. Select **change environment ▾** next to either picker.
+2. Choose **Connect to another environment…** and sign in through the usual XrmToolBox connection dialog, including MFA. You can also pick a connection you've already added, or **Main connection** to go back.
+
+Each picker's caption shows which environment it uses. Privileges are matched by name, because the IDs of custom-table privileges can differ between environments. A privilege whose table doesn't exist on one side shows **Not in this environment**.
+
 ### Add Roles
 
 On the first two tabs, **Add Roles** grants the missing privileges to the role that lacks them, at the other role's level.
@@ -28,6 +37,7 @@ On the first two tabs, **Add Roles** grants the missing privileges to the role t
 - It asks you to confirm first, and then compares the two roles again to check the result.
 - It never removes privileges or lowers a level.
 - Dataverse applies the change to the role in every business unit.
+- Across environments, it changes the role in the environment that role came from, and the confirmation names that environment. It skips privileges that don't exist there, usually because the table isn't deployed there, and lists how many it skipped.
 - Managed roles are labelled **MANAGED** next to the role picker. Before it changes one, the plugin warns you that the change creates an unmanaged layer in this environment. That layer overrides later updates from the role's solution until someone removes it, and it isn't copied to other environments. If the solution has locked the role (not customizable), the plugin blocks the change.
 - It writes to the connected environment. Test it in a development environment first.
 
@@ -46,7 +56,6 @@ The project targets XrmToolBoxPackage 1.2025.10.74. It pins `MscrmTools.Xrm.Conn
 ## Notes
 
 - The plugin compares the privileges assigned to each role. It doesn't calculate a user's or team's effective permissions.
-- Both roles must be in the same environment.
 - The styling follows the FormusPro brand guidelines: Blue Azure leads, Magenta is an accent only, backgrounds are white, and the font is Aptos with Segoe UI as the fallback.
 
 ## Code analysis
