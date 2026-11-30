@@ -39,6 +39,8 @@ namespace D365.RoleCompare {
   readonly DataGridView grid = new DataGridView();
   readonly ToolTip tip = new ToolTip();
   List<Result> results = new List<Result>(); bool busy; int generation; RoleItem roleA, roleB; List<RoleItem> roles = new List<RoleItem>();
+  // Privilege names and table metadata for the current connection. Loaded on first compare, reused after, cleared on connection change.
+  PrivilegeCatalog catalog;
 
   static ComboBox RoleCombo() => new ComboBox { Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
   static Button Btn(string text, bool primary) {
@@ -132,7 +134,7 @@ namespace D365.RoleCompare {
   }
 
   public override void UpdateConnection(IOrganizationService newService, ConnectionDetail detail, string actionName, object parameter) {
-   base.UpdateConnection(newService, detail, actionName, parameter); generation++; roles = new List<RoleItem>(); a.DataSource = null; b.DataSource = null; InvalidateResults(); status.Text = "Connection changed. Click Load roles.";
+   base.UpdateConnection(newService, detail, actionName, parameter); generation++; catalog = null; roles = new List<RoleItem>(); a.DataSource = null; b.DataSource = null; InvalidateResults(); status.Text = "Connection changed. Click Load roles.";
   }
 
   void InvalidateResults() { if (results.Count == 0 && roleA == null) { RefreshGrid(); return; } results = new List<Result>(); roleA = roleB = null; UpdateTabs(); RefreshGrid(); }
@@ -161,7 +163,8 @@ namespace D365.RoleCompare {
    var ra = Find(a); var rb = Find(b); var service = Service;
    if (service == null) { MessageBox.Show("Connect to an environment first.", "Security Role Compare"); return; }
    if (ra == null || rb == null) { MessageBox.Show(roles.Count == 0 ? "Click Load roles first." : "Pick an old role (A) and a new role (B) from the lists.", "Security Role Compare"); return; }
-   Run("Comparing roles…", () => RoleReader.Compare(service, ra.Id, rb.Id), o => { results = (List<Result>)o; roleA = ra; roleB = rb; UpdateTabs(); RefreshGrid(); });
+   var cached = catalog;
+   Run(cached == null ? "Comparing roles (first run loads table metadata)…" : "Comparing roles…", () => CompareWithCatalog(service, cached, ra.Id, rb.Id), o => { results = Unpack(o); roleA = ra; roleB = rb; UpdateTabs(); RefreshGrid(); });
   }
 
   // Tab 0: A has, B lacks.  Tab 1: B has, A lacks.  Tab 2: all differences.  Tab 3: everything.
@@ -216,21 +219,29 @@ namespace D365.RoleCompare {
   void AddRoles() {
    var service = Service; var grants = AddCandidates(out bool toB, out bool sel);
    if (service == null || grants.Count == 0) return;
-   var target = toB ? roleB : roleA; var other = toB ? roleA : roleB; var a0 = roleA; var b0 = roleB;
+   var target = toB ? roleB : roleA; var other = toB ? roleA : roleB; var a0 = roleA; var b0 = roleB; var cached = catalog;
    var msg = $"Add {grants.Count:N0} privilege{(grants.Count == 1 ? "" : "s")} to:\n\n    {target.Name}\n\n" +
     $"They'll be granted at the same level {other.Name} has. Nothing is removed. The change applies in this environment straight away, in every business unit.\n\nContinue?";
    if (MessageBox.Show(msg, "Add Roles", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
    Run($"Adding {grants.Count:N0} privileges to {target.Name}…", () => {
     RoleReader.Grant(service, target.Id, grants.Select(r => Tuple.Create(Guid.Parse(r.PrivilegeId), toB ? r.ADepth : r.BDepth)));
-    return RoleReader.Compare(service, a0.Id, b0.Id);
+    return CompareWithCatalog(service, cached, a0.Id, b0.Id);
    }, o => {
-    results = (List<Result>)o; UpdateTabs(); RefreshGrid();
+    results = Unpack(o); UpdateTabs(); RefreshGrid();
     var ids = new HashSet<string>(grants.Select(g => g.PrivilegeId));
     var left = results.Where(r => ids.Contains(r.PrivilegeId) && (toB ? r.ADepth > r.BDepth : r.BDepth > r.ADepth)).Select(r => r.PrivilegeId).Distinct().Count();
     if (left == 0) MessageBox.Show($"Done. {grants.Count:N0} privileges added to {target.Name}.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Information);
     else MessageBox.Show($"{left:N0} of {grants.Count:N0} privileges are still below {other.Name} after re-checking. They're still listed; check them in the role editor.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Warning);
    });
   }
+
+  // Runs on the worker thread. Returns the catalog alongside the rows so the UI thread can keep it.
+  static Tuple<PrivilegeCatalog, List<Result>> CompareWithCatalog(IOrganizationService service, PrivilegeCatalog cached, Guid a, Guid b) {
+   var c = cached ?? RoleReader.LoadCatalog(service);
+   return Tuple.Create(c, RoleReader.Compare(service, c, a, b));
+  }
+  // Runs on the UI thread. Run() drops results from a previous connection, so the catalog is safe to keep.
+  List<Result> Unpack(object o) { var t = (Tuple<PrivilegeCatalog, List<Result>>)o; catalog = t.Item1; return t.Item2; }
 
   static string Csv(string v) { v = v ?? ""; if (v.Length > 0 && "=+-@\t\r\n".Contains(v[0])) v = "'" + v; return "\"" + v.Replace("\"", "\"\"") + "\""; }
   void Save(bool full) {
@@ -254,6 +265,12 @@ namespace D365.RoleCompare {
   public int ADepth { get; set; } public int BDepth { get; set; }
  }
 
+ internal sealed class PrivilegeCatalog {
+  public PrivilegeCatalog(Dictionary<Guid, string> names, Dictionary<Guid, List<Tuple<string, string, string>>> tables) { Names = names; Tables = tables; }
+  public Dictionary<Guid, string> Names { get; }
+  public Dictionary<Guid, List<Tuple<string, string, string>>> Tables { get; }
+ }
+
  internal static class RoleReader {
   static IEnumerable<Entity> Read(IOrganizationService service, QueryExpression q) {
    q.PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 };
@@ -274,8 +291,7 @@ namespace D365.RoleCompare {
    foreach (var chunk in items.Select((t, i) => new { t, i }).GroupBy(x => x.i / 200))
     s.Execute(new AddPrivilegesRoleRequest { RoleId = role, Privileges = chunk.Select(x => new RolePrivilege { PrivilegeId = x.t.Item1, Depth = (PrivilegeDepth)x.t.Item2 }).ToArray() });
   }
-  public static List<Result> Compare(IOrganizationService s, Guid a, Guid b) {
-   var da = Depths(s, a); var db = Depths(s, b);
+  public static PrivilegeCatalog LoadCatalog(IOrganizationService s) {
    var q = new QueryExpression("privilege") { ColumnSet = new ColumnSet("name") }; q.AddOrder("privilegeid", OrderType.Ascending);
    var names = Read(s, q).ToDictionary(e => e.Id, e => e.GetAttributeValue<string>("name"));
    var metadata = ((RetrieveAllEntitiesResponse)s.Execute(new RetrieveAllEntitiesRequest { EntityFilters = EntityFilters.Entity | EntityFilters.Privileges, RetrieveAsIfPublished = false })).EntityMetadata;
@@ -284,6 +300,10 @@ namespace D365.RoleCompare {
     if (!map.ContainsKey(p.PrivilegeId)) map[p.PrivilegeId] = new List<Tuple<string, string, string>>();
     map[p.PrivilegeId].Add(Tuple.Create(table.DisplayName?.UserLocalizedLabel?.Label ?? table.LogicalName, table.LogicalName, p.PrivilegeType.ToString()));
    }
+   return new PrivilegeCatalog(names, map);
+  }
+  public static List<Result> Compare(IOrganizationService s, PrivilegeCatalog catalog, Guid a, Guid b) {
+   var da = Depths(s, a); var db = Depths(s, b); var names = catalog.Names; var map = catalog.Tables;
    var rows = new List<Result>();
    foreach (var id in da.Keys.Union(db.Keys)) {
     int x = da.ContainsKey(id) ? da[id] : -1, y = db.ContainsKey(id) ? db[id] : -1;
