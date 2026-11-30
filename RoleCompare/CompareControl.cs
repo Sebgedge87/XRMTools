@@ -30,10 +30,11 @@ namespace D365.RoleCompare {
   static readonly Font Base = new Font(Family, 10f), Bold = new Font(Family, 10f, FontStyle.Bold),
    Title = new Font(Family, 16f, FontStyle.Bold), Small = new Font(Family, 9f, FontStyle.Bold), Big = new Font(Family, 12f);
 
-  readonly ComboBox a = RoleCombo(), b = RoleCombo();
-  readonly TextBox search = new TextBox { Width = 260, Font = Base, Margin = new Padding(0, 6, 12, 0) };
+  readonly RoundCombo a = RoleCombo(), b = RoleCombo();
+  readonly TextBox search = new TextBox { Dock = DockStyle.Fill, Font = Base, BorderStyle = BorderStyle.None };
+  readonly RoundPanel searchBox = new RoundPanel { Width = 260, Height = 34, Radius = 17, Padding = new Padding(14, 8, 14, 4), Margin = new Padding(0, 0, 12, 0) };
   readonly Button load = Btn("Load roles", false), compare = Btn("Compare", true), swap = Btn("⇄", false), add = Btn("Add Roles", true), exportBtn = Btn("Export ▾", false);
-  readonly RadioButton[] tabs = new RadioButton[4];
+  readonly RoundToggle[] tabs = new RoundToggle[4];
   readonly Label status = new Label { AutoSize = true, ForeColor = Muted, Font = Base, Text = "Connect, then click Load roles.", Margin = new Padding(16, 12, 0, 0) };
   readonly Label empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Big, ForeColor = Muted, BackColor = Color.White };
   readonly DataGridView grid = new DataGridView();
@@ -42,13 +43,11 @@ namespace D365.RoleCompare {
   // Privilege names and table metadata for the current connection. Loaded on first compare, reused after, cleared on connection change.
   PrivilegeCatalog catalog;
 
-  static ComboBox RoleCombo() => new ComboBox { Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
+  static RoundCombo RoleCombo() => new RoundCombo { Stroke = Border, FocusStroke = Accent, BackColor = Color.White, ForeColor = Accent, Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
   static Button Btn(string text, bool primary) {
-   var x = new Button { Text = text, AutoSize = true, Font = primary ? Bold : Base, FlatStyle = FlatStyle.Flat, Padding = new Padding(14, 6, 14, 6), Margin = new Padding(6, 0, 0, 0), Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
-    BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Accent };
-   x.FlatAppearance.BorderColor = primary ? Accent : Border; x.FlatAppearance.MouseOverBackColor = primary ? AccentDark : OffWhite;
-   x.EnabledChanged += (s, e) => { if (primary) { x.BackColor = x.Enabled ? Accent : Color.FromArgb(0xB4, 0xC3, 0xD0); x.FlatAppearance.BorderColor = x.BackColor; } };
-   return x;
+   return new RoundButton { Text = text, AutoSize = true, Font = primary ? Bold : Base, Padding = new Padding(16, 7, 16, 7), Margin = new Padding(6, 0, 0, 0), Radius = 8,
+    Fill = primary ? Accent : Color.White, HoverFill = primary ? AccentDark : OffWhite, Stroke = primary ? Accent : Border, TextColor = primary ? Color.White : Accent,
+    DisabledFill = primary ? Color.FromArgb(0xB4, 0xC3, 0xD0) : OffWhite, DisabledText = primary ? Color.White : Color.FromArgb(0x9A, 0xA8, 0xB4) };
   }
   static Label Caption(string t) => new Label { Text = t, AutoSize = true, Font = Small, ForeColor = Muted, Margin = new Padding(0, 0, 0, 2) };
 
@@ -74,19 +73,21 @@ namespace D365.RoleCompare {
    bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
    var tabPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
    for (int i = 0; i < tabs.Length; i++) {
-    var t = new RadioButton { Appearance = Appearance.Button, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = Base, Padding = new Padding(10, 5, 10, 5), Margin = new Padding(0, 0, 6, 6), Cursor = Cursors.Hand, BackColor = Color.White, TextAlign = ContentAlignment.MiddleCenter };
-    t.FlatAppearance.BorderColor = Border; t.FlatAppearance.CheckedBackColor = Accent; t.FlatAppearance.MouseOverBackColor = OffWhite; t.ForeColor = Accent;
-    t.CheckedChanged += (s, e) => { t.ForeColor = t.Checked ? Color.White : Accent; t.FlatAppearance.MouseOverBackColor = t.Checked ? AccentDark : OffWhite; if (t.Checked) RefreshGrid(); };
+    var t = new RoundToggle { AutoSize = true, Font = Base, Padding = new Padding(14, 6, 14, 6), Margin = new Padding(0, 0, 8, 8),
+     Fill = Color.White, HoverFill = OffWhite, Stroke = Border, TextColor = Accent, OnFill = Accent, OnHoverFill = AccentDark, OnText = Color.White };
+    t.CheckedChanged += (s, e) => { if (t.Checked) RefreshGrid(); };
     tabs[i] = t; tabPanel.Controls.Add(t);
    }
    var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-   actions.Controls.AddRange(new Control[] { search, add, exportBtn });
+   searchBox.Stroke = Border; searchBox.Controls.Add(search);
+   search.GotFocus += (s, e) => searchBox.SetStroke(Accent); search.LostFocus += (s, e) => searchBox.SetStroke(Border);
+   actions.Controls.AddRange(new Control[] { searchBox, add, exportBtn });
    bar.Controls.Add(tabPanel, 0, 0); bar.Controls.Add(actions, 1, 0);
 
    // Grid
    SetupGrid();
    var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 0, 20, 20), BackColor = Page };
-   var frame = new Panel { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.White };
+   var frame = new RoundPanel { Dock = DockStyle.Fill, Radius = 12, Stroke = Border, Padding = new Padding(1), ClipChildren = true };
    frame.Controls.Add(grid); frame.Controls.Add(empty); body.Controls.Add(frame);
 
    Controls.Add(body); Controls.Add(bar); Controls.Add(new Panel { Dock = DockStyle.Top, Height = 3, BackColor = Magenta }); Controls.Add(pick); Controls.Add(header);
