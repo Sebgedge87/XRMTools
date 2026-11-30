@@ -64,3 +64,4 @@ Setup:
    | `SONAR_PROJECT_KEY` | `Sebgedge87_xrmtools` |
    | `SONAR_ORGANIZATION` | `sebgedge87` |
    | `SONAR_HOST_URL` | `https://sonarcloud.io`. Set it to your server's URL for SonarQube Server. |
+
