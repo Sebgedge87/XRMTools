@@ -45,7 +45,7 @@ namespace D365.RoleCompare {
   Side sideA = new Side { IsMain = true }, sideB; bool pendingForA;
   readonly LinkLabel envA = EnvLink(), envB = EnvLink();
 
-  static RoundCombo RoleCombo() => new RoundCombo { Stroke = Border, FocusStroke = Accent, BackColor = Color.White, ForeColor = Accent, Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
+  static RoundCombo RoleCombo() => new RoundCombo { Stroke = Border, FocusStroke = Accent, BackColor = Color.White, ForeColor = Accent, Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.None, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
   static Button Btn(string text, bool primary) {
    return new RoundButton { Text = text, AutoSize = true, Font = primary ? Bold : Base, Padding = new Padding(16, 7, 16, 7), Margin = new Padding(6, 0, 0, 0), Radius = 8,
     Fill = primary ? Accent : Color.White, HoverFill = primary ? AccentDark : OffWhite, Stroke = primary ? Accent : Border, TextColor = primary ? Color.White : Accent,
@@ -102,6 +102,7 @@ namespace D365.RoleCompare {
    exportBtn.Click += (s, e) => menu.Show(exportBtn, new Point(0, exportBtn.Height));
    load.Click += (s, e) => ExecuteMethod(LoadRoles); compare.Click += (s, e) => CompareRoles(); add.Click += (s, e) => AddRoles();
    swap.Click += (s, e) => Swap();
+   WireFilter(a, () => sideA); WireFilter(b, () => sideB);
    envA.LinkClicked += (s, e) => ShowEnvMenu(envA, true); envB.LinkClicked += (s, e) => ShowEnvMenu(envB, false);
    sideB = sideA;
    search.TextChanged += (s, e) => RefreshGrid();
@@ -149,7 +150,7 @@ namespace D365.RoleCompare {
    if (actionName == AdditionalOrganizationAction) return;
    // The main connection changed: both sides go back to it.
    generation++; sideA = new Side { Service = newService, Detail = detail, IsMain = true }; sideB = sideA;
-   a.DataSource = null; b.DataSource = null; InvalidateResults(); UpdateCaptions(); status.Text = "Connection changed. Click Load roles.";
+   a.Items.Clear(); b.Items.Clear(); a.Text = b.Text = ""; InvalidateResults(); UpdateCaptions(); status.Text = "Connection changed. Click Load roles.";
   }
 
   const string AdditionalOrganizationAction = "AdditionalOrganization";
@@ -198,7 +199,27 @@ namespace D365.RoleCompare {
    generation++; BindRoles(); a.Text = tb; b.Text = ta; InvalidateResults(); UpdateCaptions();
   }
 
-  void BindRoles() { a.DataSource = sideA.Roles.ToList(); b.DataSource = sideB.Roles.ToList(); a.SelectedIndex = -1; b.SelectedIndex = -1; a.Text = b.Text = ""; }
+  void BindRoles() { Fill(a, sideA.Roles, ""); Fill(b, sideB.Roles, ""); a.Text = b.Text = ""; }
+
+  static void Fill(ComboBox c, List<RoleItem> roles, string filter) {
+   var items = string.IsNullOrWhiteSpace(filter) ? roles : roles.Where(r => r.ToString().IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+   c.BeginUpdate(); c.Items.Clear(); c.Items.AddRange(items.Cast<object>().ToArray()); c.EndUpdate();
+  }
+
+  // Type-to-filter for the role pickers. The built-in ComboBox autocomplete stops working after its list
+  // is replaced (as happens when a side loads from another environment), and it only matches the start
+  // of a name. This matches anywhere, so "marketing" finds "RHS Marketing Manager".
+  void WireFilter(ComboBox c, Func<Side> side) {
+   c.TextUpdate += (s, e) => {
+    var text = c.Text; var pos = c.SelectionStart;
+    Fill(c, side().Roles, text);
+    c.DroppedDown = c.Items.Count > 0;
+    c.Text = text; c.SelectionStart = Math.Min(pos, text.Length); c.SelectionLength = 0;
+    Cursor.Current = Cursors.Default; // opening the list hides the mouse pointer otherwise
+   };
+   // Show the full list again when the list is opened with nothing typed.
+   c.DropDown += (s, e) => { if (string.IsNullOrWhiteSpace(c.Text) && c.Items.Count != side().Roles.Count) Fill(c, side().Roles, ""); };
+  }
 
   void InvalidateResults() { if (results.Count == 0 && roleA == null) { RefreshGrid(); return; } results = new List<Result>(); roleA = roleB = null; UpdateHeaders(); UpdateTabs(); RefreshGrid(); }
   void SetBusy(bool v) { busy = v; load.Enabled = compare.Enabled = swap.Enabled = a.Enabled = b.Enabled = envA.Enabled = envB.Enabled = !v; exportBtn.Enabled = !v && results.Count > 0; UpdateAdd(); }
