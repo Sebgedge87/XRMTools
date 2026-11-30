@@ -48,3 +48,20 @@ The project targets XrmToolBoxPackage 1.2025.10.74. It pins `MscrmTools.Xrm.Conn
 - The plugin compares the privileges assigned to each role. It doesn't calculate a user's or team's effective permissions.
 - Both roles must be in the same environment.
 - The styling follows the FormusPro brand guidelines: Blue Azure leads, Magenta is an accent only, backgrounds are white, and the font is Aptos with Segoe UI as the fallback.
+
+## Code analysis
+
+`.github/workflows/sonarqube.yml` builds the plugin on Windows and runs the SonarScanner for .NET. It runs on pushes to `main`, on pull requests, and on demand.
+
+Setup:
+
+1. Import the repo into SonarQube Cloud. In the project's settings, turn off **Automatic Analysis**, because C# needs CI-based analysis.
+2. Add a `SONAR_TOKEN` repository secret under **Settings → Secrets and variables → Actions**.
+3. If your names differ from the defaults, set these repository variables:
+
+   | Variable | Default |
+   | --- | --- |
+   | `SONAR_PROJECT_KEY` | `Sebgedge87_xrmtools` |
+   | `SONAR_ORGANIZATION` | `sebgedge87` |
+   | `SONAR_HOST_URL` | `https://sonarcloud.io`. Set it to your server's URL for SonarQube Server. |
+

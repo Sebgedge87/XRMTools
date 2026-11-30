@@ -1,0 +1,57 @@
+name: SonarQube
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  analyze:
+    name: Build and analyze
+    runs-on: windows-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarcloud.io' }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'Sebgedge87_xrmtools' }}
+      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION || 'sebgedge87' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history gives Sonar accurate blame and new-code detection
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Check SONAR_TOKEN
+        shell: pwsh
+        run: |
+          if (-not $env:SONAR_TOKEN) {
+            Write-Error "SONAR_TOKEN secret is not set. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          }
+
+      - name: Install SonarScanner for .NET
+        shell: pwsh
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Build and analyze
+        shell: pwsh
+        run: |
+          $begin = @("/k:$env:SONAR_PROJECT_KEY", "/d:sonar.token=$env:SONAR_TOKEN", "/d:sonar.host.url=$env:SONAR_HOST_URL")
+          if ($env:SONAR_HOST_URL -like "*sonarcloud.io*") { $begin += "/o:$env:SONAR_ORGANIZATION" }
+          dotnet-sonarscanner begin @begin
+          dotnet build RoleCompare/RoleCompare.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet-sonarscanner end "/d:sonar.token=$env:SONAR_TOKEN"
