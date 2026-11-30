@@ -28,7 +28,7 @@ On the first two tabs, **Add Roles** grants the missing privileges to the role t
 - It asks you to confirm first, and then compares the two roles again to check the result.
 - It never removes privileges or lowers a level.
 - Dataverse applies the change to the role in every business unit.
-- It fails on managed roles, because Dataverse doesn't allow changes to them.
+- Managed roles are labelled **MANAGED** next to the role picker. Before it changes one, the plugin warns you that the change creates an unmanaged layer in this environment. That layer overrides later updates from the role's solution until someone removes it, and it isn't copied to other environments. If the solution has locked the role (not customizable), the plugin blocks the change.
 - It writes to the connected environment. Test it in a development environment first.
 
 ## Build

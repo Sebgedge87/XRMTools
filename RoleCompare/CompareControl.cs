@@ -49,6 +49,7 @@ namespace D365.RoleCompare {
     Fill = primary ? Accent : Color.White, HoverFill = primary ? AccentDark : OffWhite, Stroke = primary ? Accent : Border, TextColor = primary ? Color.White : Accent,
     DisabledFill = primary ? Color.FromArgb(0xB4, 0xC3, 0xD0) : OffWhite, DisabledText = primary ? Color.White : Color.FromArgb(0x9A, 0xA8, 0xB4) };
   }
+  readonly Label capA = Caption("OLD ROLE (A)"), capB = Caption("NEW ROLE (B)");
   static Label Caption(string t) => new Label { Text = t, AutoSize = true, Font = Small, ForeColor = Muted, Margin = new Padding(0, 0, 0, 2) };
 
   public CompareControl() {
@@ -64,7 +65,7 @@ namespace D365.RoleCompare {
    var pick = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.White, Padding = new Padding(20, 4, 20, 16), ColumnCount = 4, RowCount = 2 };
    pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
    pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-   pick.Controls.Add(Caption("OLD ROLE (A)"), 0, 0); pick.Controls.Add(Caption("NEW ROLE (B)"), 2, 0);
+   pick.Controls.Add(capA, 0, 0); pick.Controls.Add(capB, 2, 0);
    pick.Controls.Add(a, 0, 1); pick.Controls.Add(swap, 1, 1); pick.Controls.Add(b, 2, 1); pick.Controls.Add(compare, 3, 1);
    swap.Margin = new Padding(10, 0, 10, 0); compare.Margin = new Padding(16, 0, 0, 0); tip.SetToolTip(swap, "Swap old and new");
 
@@ -98,7 +99,7 @@ namespace D365.RoleCompare {
    load.Click += (s, e) => ExecuteMethod(LoadRoles); compare.Click += (s, e) => CompareRoles(); add.Click += (s, e) => AddRoles();
    swap.Click += (s, e) => { var t = a.Text; a.Text = b.Text; b.Text = t; InvalidateResults(); };
    search.TextChanged += (s, e) => RefreshGrid();
-   a.TextChanged += (s, e) => InvalidateResults(); b.TextChanged += (s, e) => InvalidateResults();
+   a.TextChanged += (s, e) => { InvalidateResults(); UpdateCaptions(); }; b.TextChanged += (s, e) => { InvalidateResults(); UpdateCaptions(); };
    search.HandleCreated += (s, e) => SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search table or privilege…");
    tabs[0].Checked = true; UpdateTabs(); SetBusy(false); RefreshGrid();
   }
@@ -217,12 +218,33 @@ namespace D365.RoleCompare {
    tip.SetToolTip(add, $"Grant these privileges to {target}. Click rows to pick specific ones; otherwise all rows shown are used.");
   }
 
+  // Flags managed roles next to each picker, so it's clear before anything is changed.
+  void UpdateCaptions() {
+   void Set(Label l, string title, RoleItem r) {
+    l.Text = r == null || !r.IsManaged ? title : title + (r.IsCustomizable ? "  ·  MANAGED (changes add an unmanaged layer)" : "  ·  MANAGED (locked, can't be changed)");
+    l.ForeColor = r != null && r.IsManaged ? Magenta : Muted;
+   }
+   Set(capA, "OLD ROLE (A)", Find(a)); Set(capB, "NEW ROLE (B)", Find(b));
+  }
+
   void AddRoles() {
    var service = Service; var grants = AddCandidates(out bool toB, out bool sel);
    if (service == null || grants.Count == 0) return;
    var target = toB ? roleB : roleA; var other = toB ? roleA : roleB; var a0 = roleA; var b0 = roleB; var cached = catalog;
+   if (target.IsManaged && !target.IsCustomizable) {
+    MessageBox.Show($"{target.Name} is a managed role that its solution has locked (not customizable), so it can't be changed in this environment.\n\nChange it in the solution's source environment instead.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+    return;
+   }
    var msg = $"Add {grants.Count:N0} privilege{(grants.Count == 1 ? "" : "s")} to:\n\n    {target.Name}\n\n" +
-    $"They'll be granted at the same level {other.Name} has. Nothing is removed. The change applies in this environment straight away, in every business unit.\n\nContinue?";
+    $"They'll be granted at the same level {other.Name} has. Nothing is removed. The change applies in this environment straight away, in every business unit.\n\n";
+   if (target.IsManaged) msg +=
+    "⚠  This is a MANAGED role, installed by a solution.\n\n" +
+    "Changing it creates an UNMANAGED LAYER on top of the managed role in this environment. That layer:\n" +
+    "  •  wins over the managed role, so future updates to this role from its solution won't take effect here\n" +
+    "  •  stays until someone removes it (Solution layers → Remove active customizations)\n" +
+    "  •  isn't carried to other environments unless you add the role to an unmanaged solution\n\n" +
+    "If this role should be changed everywhere, change it in the solution's source environment instead.\n\n";
+   msg += "Continue?";
    if (MessageBox.Show(msg, "Add Roles", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
    Run($"Adding {grants.Count:N0} privileges to {target.Name}…", () => {
     RoleReader.Grant(service, target.Id, grants.Select(r => Tuple.Create(Guid.Parse(r.PrivilegeId), toB ? r.ADepth : r.BDepth)));
@@ -259,7 +281,7 @@ namespace D365.RoleCompare {
   }
  }
 
- public sealed class RoleItem { public Guid Id; public string Name, Unit; public bool Ambiguous; public override string ToString() => Ambiguous ? Name + " | " + Id : Name; }
+ public sealed class RoleItem { public Guid Id; public string Name, Unit; public bool Ambiguous, IsManaged, IsCustomizable = true; public override string ToString() => Ambiguous ? Name + " | " + Id : Name; }
  public sealed class Result {
   public string Table { get; set; } public string LogicalName { get; set; } public string Operation { get; set; } public string Privilege { get; set; }
   public string A { get; set; } public string B { get; set; } public string Change { get; set; } public string PrivilegeId { get; set; }
@@ -278,10 +300,11 @@ namespace D365.RoleCompare {
    while (true) { var page = service.RetrieveMultiple(q); foreach (var e in page.Entities) yield return e; if (!page.MoreRecords) yield break; q.PageInfo.PageNumber++; q.PageInfo.PagingCookie = page.PagingCookie; }
   }
   public static List<RoleItem> ReadRoles(IOrganizationService s) {
-   var q = new QueryExpression("role") { ColumnSet = new ColumnSet("name", "businessunitid") };
+   var q = new QueryExpression("role") { ColumnSet = new ColumnSet("name", "businessunitid", "ismanaged", "iscustomizable") };
    q.Criteria.AddCondition("parentroleid", ConditionOperator.Null);
    q.AddOrder("name", OrderType.Ascending); q.AddOrder("roleid", OrderType.Ascending);
-   var roles = Read(s, q).Select(e => new RoleItem { Id = e.Id, Name = e.GetAttributeValue<string>("name"), Unit = e.GetAttributeValue<EntityReference>("businessunitid")?.Name ?? e.GetAttributeValue<EntityReference>("businessunitid")?.Id.ToString() ?? "Unknown" }).ToList();
+   var roles = Read(s, q).Select(e => new RoleItem { Id = e.Id, Name = e.GetAttributeValue<string>("name"), Unit = e.GetAttributeValue<EntityReference>("businessunitid")?.Name ?? e.GetAttributeValue<EntityReference>("businessunitid")?.Id.ToString() ?? "Unknown",
+    IsManaged = e.GetAttributeValue<bool>("ismanaged"), IsCustomizable = e.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value ?? true }).ToList();
    foreach (var g in roles.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)) foreach (var r in g) r.Ambiguous = true;
    return roles;
   }
