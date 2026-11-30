@@ -123,7 +123,7 @@ namespace D365.RoleCompare {
    grid.RowTemplate.Height = 32; grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
    void Col(string prop, string head, int weight) => grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = prop, HeaderText = head, FillWeight = weight, SortMode = DataGridViewColumnSortMode.NotSortable });
    Col("Table", "Table", 18); Col("LogicalName", "Logical name", 16); Col("Operation", "Operation", 8); Col("Privilege", "Privilege", 22);
-   Col("A", "Old role (A)", 13); Col("B", "New role (B)", 13); Col("Change", "Change", 10);
+   Col("A", "Old role (A)", 15); Col("B", "New role (B)", 15); Col("Change", "Change", 12);
    grid.CellFormatting += (s, e) => {
     if (e.RowIndex < 0 || grid.Columns[e.ColumnIndex].DataPropertyName != "Change") return;
     var r = grid.Rows[e.RowIndex].DataBoundItem as Result; if (r == null) return;
@@ -200,7 +200,7 @@ namespace D365.RoleCompare {
 
   void BindRoles() { a.DataSource = sideA.Roles.ToList(); b.DataSource = sideB.Roles.ToList(); a.SelectedIndex = -1; b.SelectedIndex = -1; a.Text = b.Text = ""; }
 
-  void InvalidateResults() { if (results.Count == 0 && roleA == null) { RefreshGrid(); return; } results = new List<Result>(); roleA = roleB = null; UpdateTabs(); RefreshGrid(); }
+  void InvalidateResults() { if (results.Count == 0 && roleA == null) { RefreshGrid(); return; } results = new List<Result>(); roleA = roleB = null; UpdateHeaders(); UpdateTabs(); RefreshGrid(); }
   void SetBusy(bool v) { busy = v; load.Enabled = compare.Enabled = swap.Enabled = a.Enabled = b.Enabled = envA.Enabled = envB.Enabled = !v; exportBtn.Enabled = !v && results.Count > 0; UpdateAdd(); }
 
   void Run(string message, Func<object> work, Action<object> done) {
@@ -235,14 +235,16 @@ namespace D365.RoleCompare {
    Run(first ? "Comparing roles (first run loads table metadata)…" : "Comparing roles…", () => CompareSides(sa, ra, sb, rb), o => { results = Unpack(o, sa, sb); roleA = ra; roleB = rb; UpdateHeaders(); UpdateTabs(); RefreshGrid(); });
   }
 
-  // Across environments, name B's environment instead of "B" (for example "Missing in PREPROD").
-  // In one environment the name wouldn't tell A and B apart, so keep "B".
-  string BLabel => sideA == sideB ? "B" : sideB.Name;
+  // Across environments, name B's environment (for example "Missing in PREPROD").
+  // In one environment the name wouldn't tell A and B apart, so say "new role".
+  string BLabel => sideA == sideB ? "new role" : sideB.Name;
   string ChangeText(Result r) => r.Change == Same ? Same : r.Change.Substring(0, r.Change.Length - 1) + BLabel;
+  // The level columns are headed with each role's name and environment, so it's clear which is which.
   void UpdateHeaders() {
-   bool split = sideA != sideB;
-   grid.Columns[4].HeaderText = split ? $"Old role (A) · {sideA.Name}" : "Old role (A)";
-   grid.Columns[5].HeaderText = split ? $"New role (B) · {sideB.Name}" : "New role (B)";
+   string Head(RoleItem r, Side side, string fallback) => r == null ? fallback : $"{r.Name} · {side.Name}";
+   grid.Columns[4].HeaderText = Head(roleA, sideA, "Old role (A)");
+   grid.Columns[5].HeaderText = Head(roleB, sideB, "New role (B)");
+   grid.Columns[6].HeaderText = sideA == sideB ? "Change in new role" : $"Change in {sideB.Name}";
   }
 
   // Tab 0: A has, B lacks.  Tab 1: B has, A lacks.  Tab 2: all differences.  Tab 3: everything.
