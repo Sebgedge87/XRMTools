@@ -30,24 +30,26 @@ namespace D365.RoleCompare {
   static readonly Font Base = new Font(Family, 10f), Bold = new Font(Family, 10f, FontStyle.Bold),
    Title = new Font(Family, 16f, FontStyle.Bold), Small = new Font(Family, 9f, FontStyle.Bold), Big = new Font(Family, 12f);
 
-  readonly ComboBox a = RoleCombo(), b = RoleCombo();
-  readonly TextBox search = new TextBox { Width = 260, Font = Base, Margin = new Padding(0, 6, 12, 0) };
+  readonly RoundCombo a = RoleCombo(), b = RoleCombo();
+  readonly TextBox search = new TextBox { Dock = DockStyle.Fill, Font = Base, BorderStyle = BorderStyle.None };
+  readonly RoundPanel searchBox = new RoundPanel { Width = 260, Height = 34, Radius = 17, Padding = new Padding(14, 8, 14, 4), Margin = new Padding(0, 0, 12, 0) };
   readonly Button load = Btn("Load roles", false), compare = Btn("Compare", true), swap = Btn("⇄", false), add = Btn("Add Roles", true), exportBtn = Btn("Export ▾", false);
-  readonly RadioButton[] tabs = new RadioButton[4];
+  readonly RoundToggle[] tabs = new RoundToggle[4];
   readonly Label status = new Label { AutoSize = true, ForeColor = Muted, Font = Base, Text = "Connect, then click Load roles.", Margin = new Padding(16, 12, 0, 0) };
   readonly Label empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Big, ForeColor = Muted, BackColor = Color.White };
   readonly DataGridView grid = new DataGridView();
   readonly ToolTip tip = new ToolTip();
   List<Result> results = new List<Result>(); bool busy; int generation; RoleItem roleA, roleB; List<RoleItem> roles = new List<RoleItem>();
+  // Privilege names and table metadata for the current connection. Loaded on first compare, reused after, cleared on connection change.
+  PrivilegeCatalog catalog;
 
-  static ComboBox RoleCombo() => new ComboBox { Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
+  static RoundCombo RoleCombo() => new RoundCombo { Stroke = Border, FocusStroke = Accent, BackColor = Color.White, ForeColor = Accent, Dock = DockStyle.Fill, Font = Big, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems, Margin = new Padding(0, 2, 0, 0), MaxDropDownItems = 25 };
   static Button Btn(string text, bool primary) {
-   var x = new Button { Text = text, AutoSize = true, Font = primary ? Bold : Base, FlatStyle = FlatStyle.Flat, Padding = new Padding(14, 6, 14, 6), Margin = new Padding(6, 0, 0, 0), Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
-    BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Accent };
-   x.FlatAppearance.BorderColor = primary ? Accent : Border; x.FlatAppearance.MouseOverBackColor = primary ? AccentDark : OffWhite;
-   x.EnabledChanged += (s, e) => { if (primary) { x.BackColor = x.Enabled ? Accent : Color.FromArgb(0xB4, 0xC3, 0xD0); x.FlatAppearance.BorderColor = x.BackColor; } };
-   return x;
+   return new RoundButton { Text = text, AutoSize = true, Font = primary ? Bold : Base, Padding = new Padding(16, 7, 16, 7), Margin = new Padding(6, 0, 0, 0), Radius = 8,
+    Fill = primary ? Accent : Color.White, HoverFill = primary ? AccentDark : OffWhite, Stroke = primary ? Accent : Border, TextColor = primary ? Color.White : Accent,
+    DisabledFill = primary ? Color.FromArgb(0xB4, 0xC3, 0xD0) : OffWhite, DisabledText = primary ? Color.White : Color.FromArgb(0x9A, 0xA8, 0xB4) };
   }
+  readonly Label capA = Caption("OLD ROLE (A)"), capB = Caption("NEW ROLE (B)");
   static Label Caption(string t) => new Label { Text = t, AutoSize = true, Font = Small, ForeColor = Muted, Margin = new Padding(0, 0, 0, 2) };
 
   public CompareControl() {
@@ -63,7 +65,7 @@ namespace D365.RoleCompare {
    var pick = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.White, Padding = new Padding(20, 4, 20, 16), ColumnCount = 4, RowCount = 2 };
    pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
    pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-   pick.Controls.Add(Caption("OLD ROLE (A)"), 0, 0); pick.Controls.Add(Caption("NEW ROLE (B)"), 2, 0);
+   pick.Controls.Add(capA, 0, 0); pick.Controls.Add(capB, 2, 0);
    pick.Controls.Add(a, 0, 1); pick.Controls.Add(swap, 1, 1); pick.Controls.Add(b, 2, 1); pick.Controls.Add(compare, 3, 1);
    swap.Margin = new Padding(10, 0, 10, 0); compare.Margin = new Padding(16, 0, 0, 0); tip.SetToolTip(swap, "Swap old and new");
 
@@ -72,19 +74,21 @@ namespace D365.RoleCompare {
    bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
    var tabPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
    for (int i = 0; i < tabs.Length; i++) {
-    var t = new RadioButton { Appearance = Appearance.Button, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = Base, Padding = new Padding(10, 5, 10, 5), Margin = new Padding(0, 0, 6, 6), Cursor = Cursors.Hand, BackColor = Color.White, TextAlign = ContentAlignment.MiddleCenter };
-    t.FlatAppearance.BorderColor = Border; t.FlatAppearance.CheckedBackColor = Accent; t.FlatAppearance.MouseOverBackColor = OffWhite; t.ForeColor = Accent;
-    t.CheckedChanged += (s, e) => { t.ForeColor = t.Checked ? Color.White : Accent; t.FlatAppearance.MouseOverBackColor = t.Checked ? AccentDark : OffWhite; if (t.Checked) RefreshGrid(); };
+    var t = new RoundToggle { AutoSize = true, Font = Base, Padding = new Padding(14, 6, 14, 6), Margin = new Padding(0, 0, 8, 8),
+     Fill = Color.White, HoverFill = OffWhite, Stroke = Border, TextColor = Accent, OnFill = Accent, OnHoverFill = AccentDark, OnText = Color.White };
+    t.CheckedChanged += (s, e) => { if (t.Checked) RefreshGrid(); };
     tabs[i] = t; tabPanel.Controls.Add(t);
    }
    var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-   actions.Controls.AddRange(new Control[] { search, add, exportBtn });
+   searchBox.Stroke = Border; searchBox.Controls.Add(search);
+   search.GotFocus += (s, e) => searchBox.SetStroke(Accent); search.LostFocus += (s, e) => searchBox.SetStroke(Border);
+   actions.Controls.AddRange(new Control[] { searchBox, add, exportBtn });
    bar.Controls.Add(tabPanel, 0, 0); bar.Controls.Add(actions, 1, 0);
 
    // Grid
    SetupGrid();
    var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 0, 20, 20), BackColor = Page };
-   var frame = new Panel { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.White };
+   var frame = new RoundPanel { Dock = DockStyle.Fill, Radius = 12, Stroke = Border, Padding = new Padding(1), ClipChildren = true };
    frame.Controls.Add(grid); frame.Controls.Add(empty); body.Controls.Add(frame);
 
    Controls.Add(body); Controls.Add(bar); Controls.Add(new Panel { Dock = DockStyle.Top, Height = 3, BackColor = Magenta }); Controls.Add(pick); Controls.Add(header);
@@ -95,7 +99,7 @@ namespace D365.RoleCompare {
    load.Click += (s, e) => ExecuteMethod(LoadRoles); compare.Click += (s, e) => CompareRoles(); add.Click += (s, e) => AddRoles();
    swap.Click += (s, e) => { var t = a.Text; a.Text = b.Text; b.Text = t; InvalidateResults(); };
    search.TextChanged += (s, e) => RefreshGrid();
-   a.TextChanged += (s, e) => InvalidateResults(); b.TextChanged += (s, e) => InvalidateResults();
+   a.TextChanged += (s, e) => { InvalidateResults(); UpdateCaptions(); }; b.TextChanged += (s, e) => { InvalidateResults(); UpdateCaptions(); };
    search.HandleCreated += (s, e) => SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search table or privilege…");
    tabs[0].Checked = true; UpdateTabs(); SetBusy(false); RefreshGrid();
   }
@@ -132,7 +136,7 @@ namespace D365.RoleCompare {
   }
 
   public override void UpdateConnection(IOrganizationService newService, ConnectionDetail detail, string actionName, object parameter) {
-   base.UpdateConnection(newService, detail, actionName, parameter); generation++; roles = new List<RoleItem>(); a.DataSource = null; b.DataSource = null; InvalidateResults(); status.Text = "Connection changed. Click Load roles.";
+   base.UpdateConnection(newService, detail, actionName, parameter); generation++; catalog = null; roles = new List<RoleItem>(); a.DataSource = null; b.DataSource = null; InvalidateResults(); status.Text = "Connection changed. Click Load roles.";
   }
 
   void InvalidateResults() { if (results.Count == 0 && roleA == null) { RefreshGrid(); return; } results = new List<Result>(); roleA = roleB = null; UpdateTabs(); RefreshGrid(); }
@@ -161,7 +165,8 @@ namespace D365.RoleCompare {
    var ra = Find(a); var rb = Find(b); var service = Service;
    if (service == null) { MessageBox.Show("Connect to an environment first.", "Security Role Compare"); return; }
    if (ra == null || rb == null) { MessageBox.Show(roles.Count == 0 ? "Click Load roles first." : "Pick an old role (A) and a new role (B) from the lists.", "Security Role Compare"); return; }
-   Run("Comparing roles…", () => RoleReader.Compare(service, ra.Id, rb.Id), o => { results = (List<Result>)o; roleA = ra; roleB = rb; UpdateTabs(); RefreshGrid(); });
+   var cached = catalog;
+   Run(cached == null ? "Comparing roles (first run loads table metadata)…" : "Comparing roles…", () => CompareWithCatalog(service, cached, ra.Id, rb.Id), o => { results = Unpack(o); roleA = ra; roleB = rb; UpdateTabs(); RefreshGrid(); });
   }
 
   // Tab 0: A has, B lacks.  Tab 1: B has, A lacks.  Tab 2: all differences.  Tab 3: everything.
@@ -213,24 +218,53 @@ namespace D365.RoleCompare {
    tip.SetToolTip(add, $"Grant these privileges to {target}. Click rows to pick specific ones; otherwise all rows shown are used.");
   }
 
+  // Flags managed roles next to each picker, so it's clear before anything is changed.
+  void UpdateCaptions() {
+   void Set(Label l, string title, RoleItem r) {
+    l.Text = r == null || !r.IsManaged ? title : title + (r.IsCustomizable ? "  ·  MANAGED (changes add an unmanaged layer)" : "  ·  MANAGED (locked, can't be changed)");
+    l.ForeColor = r != null && r.IsManaged ? Magenta : Muted;
+   }
+   Set(capA, "OLD ROLE (A)", Find(a)); Set(capB, "NEW ROLE (B)", Find(b));
+  }
+
   void AddRoles() {
    var service = Service; var grants = AddCandidates(out bool toB, out bool sel);
    if (service == null || grants.Count == 0) return;
-   var target = toB ? roleB : roleA; var other = toB ? roleA : roleB; var a0 = roleA; var b0 = roleB;
+   var target = toB ? roleB : roleA; var other = toB ? roleA : roleB; var a0 = roleA; var b0 = roleB; var cached = catalog;
+   if (target.IsManaged && !target.IsCustomizable) {
+    MessageBox.Show($"{target.Name} is a managed role that its solution has locked (not customizable), so it can't be changed in this environment.\n\nChange it in the solution's source environment instead.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+    return;
+   }
    var msg = $"Add {grants.Count:N0} privilege{(grants.Count == 1 ? "" : "s")} to:\n\n    {target.Name}\n\n" +
-    $"They'll be granted at the same level {other.Name} has. Nothing is removed. The change applies in this environment straight away, in every business unit.\n\nContinue?";
+    $"They'll be granted at the same level {other.Name} has. Nothing is removed. The change applies in this environment straight away, in every business unit.\n\n";
+   if (target.IsManaged) msg +=
+    "⚠  This is a MANAGED role, installed by a solution.\n\n" +
+    "Changing it creates an UNMANAGED LAYER on top of the managed role in this environment. That layer:\n" +
+    "  •  wins over the managed role, so future updates to this role from its solution won't take effect here\n" +
+    "  •  stays until someone removes it (Solution layers → Remove active customizations)\n" +
+    "  •  isn't carried to other environments unless you add the role to an unmanaged solution\n\n" +
+    "If this role should be changed everywhere, change it in the solution's source environment instead.\n\n";
+   msg += "Continue?";
    if (MessageBox.Show(msg, "Add Roles", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
    Run($"Adding {grants.Count:N0} privileges to {target.Name}…", () => {
     RoleReader.Grant(service, target.Id, grants.Select(r => Tuple.Create(Guid.Parse(r.PrivilegeId), toB ? r.ADepth : r.BDepth)));
-    return RoleReader.Compare(service, a0.Id, b0.Id);
+    return CompareWithCatalog(service, cached, a0.Id, b0.Id);
    }, o => {
-    results = (List<Result>)o; UpdateTabs(); RefreshGrid();
+    results = Unpack(o); UpdateTabs(); RefreshGrid();
     var ids = new HashSet<string>(grants.Select(g => g.PrivilegeId));
     var left = results.Where(r => ids.Contains(r.PrivilegeId) && (toB ? r.ADepth > r.BDepth : r.BDepth > r.ADepth)).Select(r => r.PrivilegeId).Distinct().Count();
     if (left == 0) MessageBox.Show($"Done. {grants.Count:N0} privileges added to {target.Name}.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Information);
     else MessageBox.Show($"{left:N0} of {grants.Count:N0} privileges are still below {other.Name} after re-checking. They're still listed; check them in the role editor.", "Add Roles", MessageBoxButtons.OK, MessageBoxIcon.Warning);
    });
   }
+
+  // Runs on the worker thread. Returns the catalog alongside the rows so the UI thread can keep it.
+  static Tuple<PrivilegeCatalog, List<Result>> CompareWithCatalog(IOrganizationService service, PrivilegeCatalog cached, Guid a, Guid b) {
+   var c = cached ?? RoleReader.LoadCatalog(service);
+   return Tuple.Create(c, RoleReader.Compare(service, c, a, b));
+  }
+  // Runs on the UI thread. Run() drops results from a previous connection, so the catalog is safe to keep.
+  List<Result> Unpack(object o) { var t = (Tuple<PrivilegeCatalog, List<Result>>)o; catalog = t.Item1; return t.Item2; }
 
   static string Csv(string v) { v = v ?? ""; if (v.Length > 0 && "=+-@\t\r\n".Contains(v[0])) v = "'" + v; return "\"" + v.Replace("\"", "\"\"") + "\""; }
   void Save(bool full) {
@@ -247,11 +281,17 @@ namespace D365.RoleCompare {
   }
  }
 
- public sealed class RoleItem { public Guid Id; public string Name, Unit; public bool Ambiguous; public override string ToString() => Ambiguous ? Name + " | " + Id : Name; }
+ public sealed class RoleItem { public Guid Id; public string Name, Unit; public bool Ambiguous, IsManaged, IsCustomizable = true; public override string ToString() => Ambiguous ? Name + " | " + Id : Name; }
  public sealed class Result {
   public string Table { get; set; } public string LogicalName { get; set; } public string Operation { get; set; } public string Privilege { get; set; }
   public string A { get; set; } public string B { get; set; } public string Change { get; set; } public string PrivilegeId { get; set; }
   public int ADepth { get; set; } public int BDepth { get; set; }
+ }
+
+ internal sealed class PrivilegeCatalog {
+  public PrivilegeCatalog(Dictionary<Guid, string> names, Dictionary<Guid, List<Tuple<string, string, string>>> tables) { Names = names; Tables = tables; }
+  public Dictionary<Guid, string> Names { get; }
+  public Dictionary<Guid, List<Tuple<string, string, string>>> Tables { get; }
  }
 
  internal static class RoleReader {
@@ -260,10 +300,11 @@ namespace D365.RoleCompare {
    while (true) { var page = service.RetrieveMultiple(q); foreach (var e in page.Entities) yield return e; if (!page.MoreRecords) yield break; q.PageInfo.PageNumber++; q.PageInfo.PagingCookie = page.PagingCookie; }
   }
   public static List<RoleItem> ReadRoles(IOrganizationService s) {
-   var q = new QueryExpression("role") { ColumnSet = new ColumnSet("name", "businessunitid") };
+   var q = new QueryExpression("role") { ColumnSet = new ColumnSet("name", "businessunitid", "ismanaged", "iscustomizable") };
    q.Criteria.AddCondition("parentroleid", ConditionOperator.Null);
    q.AddOrder("name", OrderType.Ascending); q.AddOrder("roleid", OrderType.Ascending);
-   var roles = Read(s, q).Select(e => new RoleItem { Id = e.Id, Name = e.GetAttributeValue<string>("name"), Unit = e.GetAttributeValue<EntityReference>("businessunitid")?.Name ?? e.GetAttributeValue<EntityReference>("businessunitid")?.Id.ToString() ?? "Unknown" }).ToList();
+   var roles = Read(s, q).Select(e => new RoleItem { Id = e.Id, Name = e.GetAttributeValue<string>("name"), Unit = e.GetAttributeValue<EntityReference>("businessunitid")?.Name ?? e.GetAttributeValue<EntityReference>("businessunitid")?.Id.ToString() ?? "Unknown",
+    IsManaged = e.GetAttributeValue<bool>("ismanaged"), IsCustomizable = e.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value ?? true }).ToList();
    foreach (var g in roles.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)) foreach (var r in g) r.Ambiguous = true;
    return roles;
   }
@@ -274,8 +315,7 @@ namespace D365.RoleCompare {
    foreach (var chunk in items.Select((t, i) => new { t, i }).GroupBy(x => x.i / 200))
     s.Execute(new AddPrivilegesRoleRequest { RoleId = role, Privileges = chunk.Select(x => new RolePrivilege { PrivilegeId = x.t.Item1, Depth = (PrivilegeDepth)x.t.Item2 }).ToArray() });
   }
-  public static List<Result> Compare(IOrganizationService s, Guid a, Guid b) {
-   var da = Depths(s, a); var db = Depths(s, b);
+  public static PrivilegeCatalog LoadCatalog(IOrganizationService s) {
    var q = new QueryExpression("privilege") { ColumnSet = new ColumnSet("name") }; q.AddOrder("privilegeid", OrderType.Ascending);
    var names = Read(s, q).ToDictionary(e => e.Id, e => e.GetAttributeValue<string>("name"));
    var metadata = ((RetrieveAllEntitiesResponse)s.Execute(new RetrieveAllEntitiesRequest { EntityFilters = EntityFilters.Entity | EntityFilters.Privileges, RetrieveAsIfPublished = false })).EntityMetadata;
@@ -284,6 +324,10 @@ namespace D365.RoleCompare {
     if (!map.ContainsKey(p.PrivilegeId)) map[p.PrivilegeId] = new List<Tuple<string, string, string>>();
     map[p.PrivilegeId].Add(Tuple.Create(table.DisplayName?.UserLocalizedLabel?.Label ?? table.LogicalName, table.LogicalName, p.PrivilegeType.ToString()));
    }
+   return new PrivilegeCatalog(names, map);
+  }
+  public static List<Result> Compare(IOrganizationService s, PrivilegeCatalog catalog, Guid a, Guid b) {
+   var da = Depths(s, a); var db = Depths(s, b); var names = catalog.Names; var map = catalog.Tables;
    var rows = new List<Result>();
    foreach (var id in da.Keys.Union(db.Keys)) {
     int x = da.ContainsKey(id) ? da[id] : -1, y = db.ContainsKey(id) ? db[id] : -1;
