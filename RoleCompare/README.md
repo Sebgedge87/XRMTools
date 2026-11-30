@@ -27,7 +27,7 @@ A and B use the main XrmToolBox connection by default, so both roles come from t
 1. Select **change environment ▾** next to either picker.
 2. Choose **Connect to another environment…** and sign in through the usual XrmToolBox connection dialog, including MFA. You can also pick a connection you've already added, or **Main connection** to go back.
 
-Each picker's caption shows which environment it uses. Privileges are matched by name, because the IDs of custom-table privileges can differ between environments. A privilege whose table doesn't exist on one side shows **Not in this environment**.
+Each picker's caption shows which environment it uses. Privileges are matched by name, because the IDs of custom-table privileges can differ between environments. A privilege whose table doesn't exist on one side shows **Not in this environment**. The Change column names B's environment, for example **Missing in PREPROD**, and the A and B column headers show their environments.
 
 ### Add Roles
 

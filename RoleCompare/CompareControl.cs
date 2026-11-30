@@ -127,6 +127,7 @@ namespace D365.RoleCompare {
    grid.CellFormatting += (s, e) => {
     if (e.RowIndex < 0 || grid.Columns[e.ColumnIndex].DataPropertyName != "Change") return;
     var r = grid.Rows[e.RowIndex].DataBoundItem as Result; if (r == null) return;
+    e.Value = ChangeText(r); e.FormattingApplied = true;
     Color bg, fg;
     switch (r.Change) {
      case MissingB: bg = LightMagenta; fg = DarkMagenta; break;
@@ -231,7 +232,17 @@ namespace D365.RoleCompare {
    if (sa.Service == null || sb.Service == null) { MessageBox.Show("Connect to an environment first.", "Security Role Compare"); return; }
    if (ra == null || rb == null) { MessageBox.Show(sa.Roles.Count == 0 ? "Click Load roles first." : "Pick an old role (A) and a new role (B) from the lists.", "Security Role Compare"); return; }
    bool first = sa.Catalog == null || sb.Catalog == null;
-   Run(first ? "Comparing roles (first run loads table metadata)…" : "Comparing roles…", () => CompareSides(sa, ra, sb, rb), o => { results = Unpack(o, sa, sb); roleA = ra; roleB = rb; UpdateTabs(); RefreshGrid(); });
+   Run(first ? "Comparing roles (first run loads table metadata)…" : "Comparing roles…", () => CompareSides(sa, ra, sb, rb), o => { results = Unpack(o, sa, sb); roleA = ra; roleB = rb; UpdateHeaders(); UpdateTabs(); RefreshGrid(); });
+  }
+
+  // Across environments, name B's environment instead of "B" (for example "Missing in PREPROD").
+  // In one environment the name wouldn't tell A and B apart, so keep "B".
+  string BLabel => sideA == sideB ? "B" : sideB.Name;
+  string ChangeText(Result r) => r.Change == Same ? Same : r.Change.Substring(0, r.Change.Length - 1) + BLabel;
+  void UpdateHeaders() {
+   bool split = sideA != sideB;
+   grid.Columns[4].HeaderText = split ? $"Old role (A) · {sideA.Name}" : "Old role (A)";
+   grid.Columns[5].HeaderText = split ? $"New role (B) · {sideB.Name}" : "New role (B)";
   }
 
   // Tab 0: A has, B lacks.  Tab 1: B has, A lacks.  Tab 2: all differences.  Tab 3: everything.
@@ -248,7 +259,7 @@ namespace D365.RoleCompare {
   }
 
   List<Result> VisibleResults() => results.Where(r => InTab(r, Tab) && (string.IsNullOrWhiteSpace(search.Text) ||
-   (r.Table + " " + r.LogicalName + " " + r.Privilege + " " + r.Operation + " " + r.Change).IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+   (r.Table + " " + r.LogicalName + " " + r.Privilege + " " + r.Operation + " " + ChangeText(r)).IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
 
   void RefreshGrid() {
    var visible = VisibleResults();
@@ -353,7 +364,7 @@ namespace D365.RoleCompare {
      using (var w = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true))) {
       w.WriteLine("Old Role (A),A Environment,New Role (B),B Environment,Table,Logical Name,Operation,Privilege,Privilege ID,A Level,B Level,Change");
       foreach (var r in full ? results : VisibleResults())
-       w.WriteLine(string.Join(",", new[] { roleA?.ToString(), sideA.Name, roleB?.ToString(), sideB.Name, r.Table, r.LogicalName, r.Operation, r.Privilege, r.PrivilegeId, r.A, r.B, r.Change }.Select(Csv)));
+       w.WriteLine(string.Join(",", new[] { roleA?.ToString(), sideA.Name, roleB?.ToString(), sideB.Name, r.Table, r.LogicalName, r.Operation, r.Privilege, r.PrivilegeId, r.A, r.B, ChangeText(r) }.Select(Csv)));
      }
     } catch (Exception ex) { MessageBox.Show(ex.Message, "Export failed"); }
    }
