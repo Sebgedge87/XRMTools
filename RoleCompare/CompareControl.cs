@@ -143,10 +143,15 @@ namespace D365.RoleCompare {
 
   public override void UpdateConnection(IOrganizationService newService, ConnectionDetail detail, string actionName, object parameter) {
    base.UpdateConnection(newService, detail, actionName, parameter);
+   // An extra connection arrives here too, flagged with this action name. The base class adds it to
+   // AdditionalConnectionDetails, which calls ConnectionDetailsUpdated, so only the side that asked changes.
+   if (actionName == AdditionalOrganizationAction) return;
    // The main connection changed: both sides go back to it.
    generation++; sideA = new Side { Service = newService, Detail = detail, IsMain = true }; sideB = sideA;
    a.DataSource = null; b.DataSource = null; InvalidateResults(); UpdateCaptions(); status.Text = "Connection changed. Click Load roles.";
   }
+
+  const string AdditionalOrganizationAction = "AdditionalOrganization";
 
   // XrmToolBox calls this when an extra connection is added or removed.
   protected override void ConnectionDetailsUpdated(NotifyCollectionChangedEventArgs e) {
